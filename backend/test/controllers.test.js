@@ -15,6 +15,7 @@ function mockResponse() {
 }
 
 const modelEvents = seedEvents.map((data) => new Event(data));
+const user = { id: new mongoose.Types.ObjectId().toString() };
 
 for (const [query, filter, expected] of [
   [{}, {}, modelEvents],
@@ -86,12 +87,13 @@ test("POST /events: şema alanlarını doğrular ve varsayılan değerleri uygul
   const valid = { title: "  Test Etkinliği  ", category: "Atölye", date: "30-12-2026" };
   for (const mode of [undefined, "online"]) {
     const res = mockResponse();
-    await createEvent({ body: { ...valid, mode } }, res, assert.ifError);
+    await createEvent({ body: { ...valid, mode, owner: new mongoose.Types.ObjectId().toString() }, user }, res, assert.ifError);
     assert.equal(res.statusCode, 201);
     assert.match(res.payload._id.toString(), /^[a-f0-9]{24}$/);
     assert.equal(res.payload.title, "Test Etkinliği");
     assert.equal(res.payload.capacity, 0);
     assert.equal(res.payload.mode, mode ?? "yuz-yuze");
+    assert.equal(res.payload.owner.toString(), user.id);
   }
 
   for (const body of [
@@ -99,7 +101,7 @@ test("POST /events: şema alanlarını doğrular ve varsayılan değerleri uygul
     { ...valid, date: "2026-12-30" }, { ...valid, date: "31-02-2026" },
   ]) {
     const invalid = mockResponse();
-    await createEvent({ body }, invalid, assert.ifError);
+    await createEvent({ body, user }, invalid, assert.ifError);
     assert.equal(invalid.statusCode, 400);
     assert.ok(invalid.payload.error.message);
   }

@@ -1,51 +1,82 @@
-# Kampüs Etkinlikleri API — Sprint 9
+# Kampüs Etkinlikleri API — Sprint 10
 
 Öğrenci numarası **2416501079**
 
-Express API, etkinlik kayıtlarını Mongoose üzerinden MongoDB'nin `events` koleksiyonunda saklar.
+Express ve Mongoose ile MongoDB üzerinde etkinlik yönetimi. Kullanıcı kaydı, JWT ile giriş ve etkinlik sahipliği kontrolü içerir.
 
 ## Kurulum
 
-`backend/` klasöründe `npm install` çalıştır. `.env.example` dosyasını örnek alarak kendi `.env` dosyanda `PORT` ve `MONGODB_URI` değerlerini ayarla. Atlas bağlantı adresini yalnızca yerel `.env` dosyana yaz. Veritabanı adı `kampus`.
+Node.js 20 veya üzeri gerekir. `backend/` içinde:
 
 ```bash
+npm install
+```
+
+Mevcut `.env` dosyasını koru. İlk kurulumda `.env.example` dosyasını `.env` olarak kopyalayıp `MONGODB_URI` alanına kendi bağlantını yaz. Atlas'ta kullandığın IP adresi izin listesinde olmalı.
+
+```bash
+npm run setup:jwt
 npm run seed
 npm run dev
 ```
 
-`npm run seed` mevcut etkinlikleri silip altı örnek kayıt ekler. İki kaydın tarihi geçmiştir. Örnek verileri sıfırlamak istediğinde çalıştır. Sunucu varsayılan olarak `http://localhost:3000` adresinde açılır. `npm test` kontrolcü, şema ve tarih testlerini çalıştırır.
+`setup:jwt`, `.env` içinde JWT ayarları eksikse rastgele bir anahtar ve `JWT_EXPIRES_IN=1h` ekler. MongoDB adresini ve mevcut JWT ayarlarını korur; anahtarı ekrana yazmaz. Sunucu, `JWT_SECRET` veya geçerli bir süre olmadan açılmaz. Kodda yedek secret yoktur.
 
-## API
+`seed`, **kullanıcıları ve etkinlikleri siler**, parolası rastgele üretilip bcrypt ile hash'lenen bir örnek kullanıcı ve ona ait altı etkinlik oluşturur. İki etkinlik geçmiş tarihlidir. Seed kullanıcısıyla giriş yapmak gerekmez; `/auth/register` ile kendi deneme hesabını oluştur. Seed tekrar çalıştırılabilir. Normal açılışta yalnızca `npm run dev` yeterlidir.
 
-| Metot | Adres | Yanıt | Durum |
+Windows PowerShell, `npm.ps1` çalıştırmayı engellerse aynı komutlarda `npm.cmd` kullan.
+
+DNS kaynaklı Atlas bağlantı sorunu olan ortamda, backend klasöründe:
+
+```powershell
+node -e "require('node:dns').promises.setServers(['1.1.1.1','8.8.8.8']); import('./src/seed.js')"
+node -e "require('node:dns').promises.setServers(['1.1.1.1','8.8.8.8']); import('./src/server.js')"
+```
+
+## API sözleşmesi
+
+| Metot | Adres | Erişim | Başarı / hata |
 | --- | --- | --- | --- |
-| GET | `/health` | 200 ve öğrenci numarası | çalışıyor |
-| GET | `/events` | 200 ve tarihe göre sıralanmış liste | çalışıyor |
-| GET | `/events?search=atölye&category=Atölye` | 200 ve filtrelenmiş liste | çalışıyor |
-| GET | `/events/upcoming` | 200; bugün ve sonrası, tarih ve saate göre artan sıra | çalışıyor |
-| GET | `/events/:id` | 200 ve etkinlik; bulunamazsa 404 | çalışıyor |
-| POST | `/events` | 201 ve yeni etkinlik; doğrulama hatasında 400 | çalışıyor |
-| PATCH | `/events/:id` | 200 ve güncel kayıt; geçersiz veride 400, bulunamazsa 404 | çalışıyor |
-| DELETE | `/events/:id` | 204, gövde yok; bulunamazsa 404 | çalışıyor |
+| GET | `/health` | Herkese açık | 200 ve öğrenci numarası |
+| POST | `/auth/register` | Herkese açık | 201; eksik alan/kısa parola 400, aynı e-posta 409 |
+| POST | `/auth/login` | Herkese açık | 200 `{ token, user }`; hatalı giriş 401 |
+| GET | `/auth/me` | Bearer token | 200 kullanıcı; geçersiz token 401 |
+| GET | `/events` | Herkese açık | 200, tarihe göre sıralı |
+| GET | `/events?search=atölye&category=Atölye` | Herkese açık | 200, filtrelenmiş liste |
+| GET | `/events/upcoming` | Herkese açık | 200; bugün ve sonrası, tarih/saat sıralı |
+| GET | `/events/:id` | Herkese açık | 200; geçersiz/olmayan kimlik 404 |
+| POST | `/events` | Bearer token | 201; token yok/geçersiz 401, hatalı veri 400 |
+| PATCH | `/events/:id` | Bearer token ve sahiplik | 200; 401, 403, 404 veya hatalı veri için 400 |
+| DELETE | `/events/:id` | Bearer token ve sahiplik | 204, gövde yok; 401, 403 veya 404 |
 
-`search` başlıkta büyük/küçük harf ayrımı yapmadan arar. Özel regex karakterleri düz metin olarak aranır. `category` ile birlikte kullanılabilir. Önceki `q`, `minCapacity` ve `mode` filtreleri de kullanılabilir. `q` başlık, yer ve açıklamada arar. Katılım türleri `yuz-yuze`, `online` ve `hibrit`. Örnek birleşik filtre `/events?minCapacity=50&mode=hibrit`.
+Hata biçimi her yerde `{ "error": { "message": "…" } }`.
 
-Yeni kayıt için `title`, `category` ve `date` gerekir. Kategoriler `Seminer`, `Atölye`, `Söyleşi` ve `Yarışma`. MongoDB kayıt kimliğini `_id` alanında döndürür.
+Kayıtta `name`, `email`, `password` gerekir. Parola en az 6 karakter olmalı; bcrypt'in 72 bayt sınırını aşan parolalar 400 ile reddedilir. E-posta trim/lowercase ile normalize edilir ve benzersiz indeksle korunur. Aynı anda yinelenen kayıt isteklerinden biri de 409 alır. Parola yalnızca `passwordHash` olarak saklanır. Kullanıcı yanıtı yalnızca `_id`, `name`, `email` içerir; hash hiçbir yanıta eklenmez.
 
-Tarih isteklerde ve yanıtlarda `GG-AA-YYYY` biçimindedir: `20-12-2026`. MongoDB'de gerçek `Date` olarak saklanır. ISO tarih metni ve `31-02-2026` gibi geçersiz günler 400 döndürür. Gün sınırı UTC üzerinden hesaplanır. Sunucu açılırken Sprint 8'den kalan `YYYY-MM-DD` tarih metinleri Date türüne dönüştürülür.
+Giriş için `email` ve `password` gönderilir. Yanlış parola ve olmayan e-posta aynı `401` yanıtını verir: `Invalid email or password`. JWT payload'ında kullanıcı kimliği `sub` olarak, ayrıca `iat` ve `exp` bulunur. Korumalı istekte `Authorization: Bearer <token>` kullanılır. İmza ve süre `verify` ile kontrol edilir; bozuk, Bearer öneksiz, başka anahtarla imzalanmış ve süresi dolmuş token'lar 401 alır. Silinmiş kullanıcı da kabul edilmez.
 
-PATCH yalnızca gönderilen alanları değiştirir. Boş gövde, bilinmeyen alanlar ve `_id`, `createdAt`, `updatedAt`, `__v` değişiklikleri 400 döndürür. Doğrulama kuralları güncellemede de geçerlidir. GET, PATCH ve DELETE için geçersiz veya bulunamayan kimlik 404 döndürür. Hata biçimi `{ "error": { "message": "…" } }`.
+Etkinlik oluştururken `owner` token'daki kullanıcıdır; body'de verilen owner yok sayılır. PATCH/DELETE önce etkinliği bulur (yoksa 404), sonra sahibini karşılaştırır (farklıysa 403). PATCH yalnızca gönderilen alanları değiştirir. `_id`, `owner`, `createdAt`, `updatedAt`, `__v`, MongoDB operatörleri ve bilinmeyen alanlar değiştirilemez.
+
+Etkinlikte `title`, `category`, `date` zorunludur. Kategoriler `Seminer`, `Atölye`, `Söyleşi`, `Yarışma`; katılım türleri `yuz-yuze`, `online`, `hibrit`. Tarih istek/yanıtta `GG-AA-YYYY`, veritabanında gerçek Date'tir. Yanlış biçim ve geçersiz takvim günü 400 döndürür. UTC gün sınırı kullanılır. Eski Sprint 8 tarih metinleri bağlantı sırasında Date türüne dönüştürülür.
+
+`search` başlıkta harf büyüklüğünü ayırmadan düz metin arar; `category` ile birlikte çalışır. Sprint 9'daki `q` (başlık/yer/açıklama), `minCapacity` ve `mode` filtreleri de kullanılabilir.
 
 ## Test
 
-`requests/kampus-api.json`, [dersin test koleksiyonunun](https://webdersi.vercel.app/test.json) değiştirilmemiş kopyasıdır. Sunucu açıkken:
-
 ```bash
-newman run https://webdersi.vercel.app/test.json
+npm test
 ```
 
-Beklenen sonuç 18 istek, 45 test ve 0 hatadır. Koleksiyon deneme kaydını kendisi oluşturur, günceller ve siler; kimlikleri otomatik kaydeder. Tekrar çalıştırılabilir.
+Sunucu açıkken, ikinci terminalde:
 
-`requests/run-results.json`, yerel MongoDB üzerinde Newman ile alınan JSON test raporudur. Kendi bilgisayarındaki Postman Runner sonucunu kaydetmek için koleksiyonu içe aktar, **Run collection** ile çalıştır ve **Export Results** ile bu dosyanın yerine kaydet.
+```bash
+npx --yes newman run requests/kampus-api.json --reporters cli,json --reporter-json-export requests/run-results.json
+```
 
-Kalıcılık kontrolü için bir etkinlik oluştur, `_id` değerini kaydet, sunucuyu durdurup yeniden başlat ve `/events/<id>` adresini tekrar aç. Bu kontrol sırasında seed çalıştırma; seed mevcut kayıtları sıfırlar.
+PowerShell için `npx.cmd` kullanılabilir. Koleksiyon **projenin Sprint 10 kontrol dosyasıdır**, hocanın resmî koleksiyonu değildir. Slayttaki sözleşmeyi 36 istek ve 108 test ile denetler. A ve B kullanıcılarını her çalıştırmada benzersiz e-postalarla oluşturur, token'ları değişkenlere kaydeder ve deneme etkinliğini sonunda siler. Seed kayıtları korunur. `requests/run-results.json` bu koleksiyonun Newman raporudur.
+
+Resmî Sprint 10 koleksiyonu paylaşıldığında sunucu açıkken ayrıca çalıştırılmalıdır. Sprint 9 koleksiyonunun tokensız POST/PATCH/DELETE beklentileri bu sprintin sözleşmesiyle değişmiştir; GET adresleri açık kalır.
+
+Elle kontrol: A ve B kaydolup giriş yapar. A etkinlik oluşturur. B'nin PATCH ve DELETE istekleri 403, A'nın PATCH isteği 200, DELETE isteği 204 alır. Yanlış imzalı ve süresi dolmuş token kontrolleri `npm test` içindedir. Verilerin kalıcılığını denemek için sunucuyu yeniden başlat; bu sırada seed çalıştırma.
+
+`.env`, gerçek Atlas bağlantısı ve JWT anahtarı Git'e eklenmez. `.env.example` yalnızca alan adlarını ve yerel örnek adresi içerir.

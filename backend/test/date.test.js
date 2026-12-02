@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import mongoose from "mongoose";
 import { parseDate, formatDate, todayStart } from "../src/utils/date.js";
 import { Event } from "../src/models/event-model.js";
 
@@ -14,7 +15,7 @@ test("Tarih dönüşümü UTC kullanır ve artık yılları doğrular", () => {
 });
 
 test("Model Date saklar ve JSON'da GG-AA-YYYY döndürür", async () => {
-  const event = new Event({ title: "Tarih testi", category: "Seminer", date: "20-12-2026" });
+  const event = new Event({ owner: new mongoose.Types.ObjectId(), title: "Tarih testi", category: "Seminer", date: "20-12-2026" });
   await event.validate();
   assert.ok(event.get("date", null, { getters: false }) instanceof Date);
   assert.equal(event.toJSON().date, "20-12-2026");
