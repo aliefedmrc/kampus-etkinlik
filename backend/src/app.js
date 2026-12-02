@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import eventRoutes from "./routes/event-routes.js";
+import authRoutes from "./routes/auth-routes.js";
 
 const app = express();
 app.use(cors());
@@ -14,6 +15,7 @@ app.get("/health", (req, res) => {
   });
 });
 
+app.use("/auth", authRoutes);
 app.use("/events", eventRoutes);
 
 app.use((req, res) => {
